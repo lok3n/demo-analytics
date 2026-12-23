@@ -1,4 +1,4 @@
-import { html, money, pieces } from "./format.js";
+import { html, icon, money, pieces } from "./format.js";
 
 const rubles = (name, label, value = "") => html`
   <label>${label}, ₽
@@ -53,7 +53,7 @@ export function receiptForm(report, today) {
 
 const frame = (kind, title, submit, fields) => html`
   <form data-form="${kind}">
-    <header><h2 id="form-title">${title}</h2><button type="button" class="close" data-close aria-label="Закрыть">×</button></header>
+    <header><h2 id="form-title">${title}</h2><button type="button" class="button icon-only quiet" data-close aria-label="Закрыть">${icon("x")}</button></header>
     <div class="fields">${fields}</div>
     <p class="preview" data-preview></p>
     <p class="error" role="alert" data-error></p>

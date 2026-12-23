@@ -1,4 +1,4 @@
-import { count, html, money, percent, pieces, shortDate } from "./format.js";
+import { count, html, icon, money, percent, pieces, shortDate } from "./format.js";
 import { mark, marketName, METRICS, productName } from "./views.js";
 
 const EXPLAIN = {
@@ -80,7 +80,7 @@ export function detail(report, { metric, product, marketplace, sale: saleId }) {
         <p class="detail-total">${total}</p>
         <p class="muted">${EXPLAIN[metric]}</p>
       </div>
-      <button class="close" data-close aria-label="Закрыть">×</button>
+      <button class="button icon-only quiet" data-close aria-label="Закрыть">${icon("x")}</button>
     </header>
     <div class="detail-items">${items.length ? items : html`<p class="muted">Операций нет.</p>`}</div>`;
 }

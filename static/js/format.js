@@ -16,13 +16,17 @@ export const pieces = (qty) => `${whole.format(qty)}\u00a0шт.`;
 
 const parse = (iso) => new Date(`${iso}T00:00:00Z`);
 export const longDate = (iso) => dayMonthYear.format(parse(iso)).replace(/\s*г\.$/, "");
+export const dayAndMonth = (iso) => dayMonth.format(parse(iso));
 export const shortDate = (iso) => iso.split("-").reverse().join(".");
 
+/** «за 5 декабря 2026» или «с 5 по 7 декабря 2026»: общие месяц и год не повторяются. */
 export function dateRange(from, to) {
-  if (from === to) return longDate(from);
-  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${longDate(to)}`;
-  if (from.slice(0, 4) === to.slice(0, 4)) return `${dayMonth.format(parse(from))} – ${longDate(to)}`;
-  return `${longDate(from)} – ${longDate(to)}`;
+  const unbroken = (text) => text.replaceAll(" ", "\u00a0"); // дата не рвётся между строками
+  if (from === to) return unbroken(`за ${longDate(from)}`);
+  const start = from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8))
+    : from.slice(0, 4) === to.slice(0, 4) ? dayMonth.format(parse(from))
+    : longDate(from);
+  return unbroken(`с ${start} по ${longDate(to)}`);
 }
 
 class SafeHtml {
@@ -40,3 +44,5 @@ const render = (value) => {
 /** Шаблон, который экранирует всё, кроме вложенных html`…`. */
 export const html = (strings, ...values) =>
   new SafeHtml(strings.reduce((out, part, i) => out + render(values[i - 1]) + part));
+
+export const icon = (name) => html`<svg class="icon" aria-hidden="true"><use href="icons.svg#${name}"/></svg>`;

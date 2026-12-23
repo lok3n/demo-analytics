@@ -2,49 +2,80 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
   <title>Управленческая аналитика</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/golos-text-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // До первой отрисовки, чтобы страница не мигала чужой темой.
+    try { document.documentElement.style.colorScheme = localStorage.getItem("theme") ?? ""; } catch {}
+  </script>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="page topbar-inner">
-      <p class="brand">Управленческая аналитика</p>
-      <div class="actions">
-        <button class="button" data-open-form="receipt">Добавить поступление</button>
-        <button class="button primary" data-open-form="sale">Добавить продажу</button>
-      </div>
+    <p class="brand"><img src="icon.svg" alt="" width="28" height="28"><span>Управленческая аналитика</span></p>
+    <div class="period">
+      <div class="segmented" id="presets" role="group" aria-label="Период"></div>
+      <button class="button" id="dates-open" popovertarget="dates">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#calendar-blank"/></svg><span id="dates-label">Выбрать даты</span>
+      </button>
+    </div>
+    <button class="button icon-only" id="theme">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#moon"/></svg>
+    </button>
+    <div class="actions">
+      <button class="button" data-open-form="receipt"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Поступление</button>
+      <button class="button primary" data-open-form="sale"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Продажа</button>
     </div>
   </header>
 
-  <main>
-    <section class="summary">
-      <div class="page">
-        <form class="period" id="period" aria-label="Период отчёта">
-          <div class="switch" id="presets"></div>
-          <div class="dates">
-            <label>с <input type="date" name="from" min="2020-01-01" max="2099-12-31"></label>
-            <label>по <input type="date" name="to" min="2020-01-01" max="2099-12-31"></label>
-          </div>
-        </form>
-        <div id="summary" aria-live="polite"><p class="muted">Загружаем отчёт…</p></div>
+  <form class="popover" id="dates" popover>
+    <label>Начало <input type="date" name="from" min="2020-01-01" max="2099-12-31"></label>
+    <label>Конец <input type="date" name="to" min="2020-01-01" max="2099-12-31"></label>
+  </form>
+
+  <main id="main" aria-busy="true">
+    <section class="hero" id="hero">
+      <div class="answer">
+        <div id="answer" aria-live="polite">
+          <span class="skeleton" style="width:70%;height:24px"></span>
+          <span class="skeleton" style="width:90%;height:72px;margin-top:12px"></span>
+          <span class="skeleton" style="width:60%;height:24px;margin-top:16px"></span>
+        </div>
+        <div class="segmented" id="market" role="group" aria-label="Площадка"></div>
       </div>
+      <div id="waterfall"><div class="skeleton chart"></div></div>
+      <div id="insights"><div class="skeleton facts"></div></div>
     </section>
-    <div class="page" id="sections" hidden>
-      <section id="breakdown"></section>
+
+    <div id="sections" hidden>
+      <section id="breakdown-section">
+        <div class="section-head">
+          <h2>Кто приносит прибыль</h2>
+          <div class="segmented" id="group" role="group" aria-label="Группировка"></div>
+        </div>
+        <div id="breakdown"></div>
+      </section>
       <section id="stock"></section>
-      <section id="operations"></section>
+      <section>
+        <div class="section-head">
+          <h2>Операции</h2>
+          <div class="segmented" id="journal" role="group" aria-label="Вид операций"></div>
+        </div>
+        <div id="operations"></div>
+      </section>
       <footer id="footer"></footer>
     </div>
   </main>
 
-  <dialog class="drawer" id="detail" aria-labelledby="detail-title"></dialog>
+  <dialog class="sheet" id="detail" aria-labelledby="detail-title"></dialog>
   <dialog class="modal" id="form" aria-labelledby="form-title"></dialog>
-  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="tooltip" id="tooltip" role="tooltip"></div>
   <div class="toast" id="toast" role="status"></div>
 </body>
 </html>

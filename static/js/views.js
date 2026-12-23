@@ -1,4 +1,4 @@
-import { count, dateRange, html, longDate, money, percent, pieces, shortDate } from "./format.js";
+import { count, dateRange, dayAndMonth, html, icon, longDate, money, percent, pieces, shortDate } from "./format.js";
 
 export const METRICS = {
   revenue: "Выручка",
@@ -12,6 +12,8 @@ export const METRICS = {
   stock: "Деньги в товаре",
 };
 const COSTS = ["cogs", "commission", "logistics", "ads"];
+const BOXES_LIMIT = 24; // больше коробок в карточку партии не помещается, дальше полоса
+const SPENT_VISIBLE = 2;
 
 export const marketName = (report, code) => report.marketplaces.find((m) => m.code === code).name;
 export const productName = (report, id) => report.products.find((p) => p.id === id).name;
@@ -19,90 +21,84 @@ export const mark = (code) => html`<i class="mark ${code}"></i>`;
 
 const sum = (items, key) => items.reduce((total, item) => total + item[key], 0);
 const best = (items, score) => items.reduce((a, b) => (score(b) > score(a) ? b : a));
+/** В столбцах мало места: от миллиона рублей копейки не показываем, они есть в расшифровке. */
+const chartMoney = (kopecks) => money(Math.abs(kopecks) < 1e8 ? kopecks : Math.round(kopecks / 100) * 100);
+const tone = (kopecks) => (kopecks < 0 ? "loss" : "gain");
 
-/* ---------- Главный экран: ответ на вопрос «сколько заработали» ---------- */
+/* ---------- Главный ответ ---------- */
 
-export function summary(report, period) {
-  const { totals, sales } = report;
+export function answer(report, period, market) {
+  const { sales } = report;
   if (!sales.length) {
     return html`
-      <h1 class="headline">За этот период продаж нет</h1>
-      <p class="lead">Выберите другой период или добавьте продажу.</p>
-      <button class="button" data-preset="all">Показать всё время</button>`;
+      <h1 class="answer-title">За этот период продаж нет</h1>
+      <p class="muted">Выберите другой период или добавьте продажу.</p>
+      <button class="button" data-show-all>Показать всё время</button>`;
   }
-  const from = period.from || sales.at(-1).sold_on;
-  const to = period.to || sales[0].sold_on;
-  const isLoss = totals.profit < 0;
+  const data = scope(report, market);
+  const dates = dateRange(period.from || sales.at(-1).sold_on, period.to || sales[0].sold_on);
+  const figure = money(Math.abs(data.profit));
+  const where = market === "all" ? "" : ` на\u00a0${marketName(report, market)}`;
   return html`
-    <h1 class="headline">
-      ${isLoss ? "Убыток" : "Заработали"}
-      <button class="figure ${isLoss ? "loss" : "gain"}" data-metric="profit">${money(Math.abs(totals.profit))}</button>
+    <h1>
+      <span class="answer-title">${data.profit < 0 ? "Убыток" : "Заработали"}${where} ${dates}</span>
+      <button class="figure ${tone(data.profit)}" style="--length:${figure.length}"
+        data-metric="profit" ${scopeAttributes(market)}>${figure}</button>
     </h1>
-    <p class="lead">
-      ${dateRange(from, to)}. Выручка ${money(totals.revenue)}, маржинальность ${percent(totals.margin)}.
-    </p>
-    <div class="summary-grid">
-      ${cascade(report)}
-      ${answers(report)}
-    </div>`;
+    <p class="muted">${percent(data.margin)} от выручки ${money(data.revenue)}</p>`;
 }
 
-/** Каскад от выручки к прибыли: каждая статья отнимает свой кусок. */
-function cascade(report) {
-  const { totals, by_marketplace: markets } = report;
-  const levels = [totals.revenue];
-  for (const cost of COSTS) levels.push(levels.at(-1) - totals[cost]);
+const scope = (report, market) =>
+  market === "all" ? report.totals : report.by_marketplace.find((row) => row.marketplace === market);
+const scopeAttributes = (market) => market !== "all" && html`data-marketplace="${market}"`;
+
+/** Каскад: высокая выручка, статьи расходов ступенями вниз, в конце прибыль. */
+export function waterfall(report, market) {
+  if (!report.sales.length) return "";
+  const data = scope(report, market);
+  const levels = [data.revenue];
+  for (const cost of COSTS) levels.push(levels.at(-1) - data[cost]);
+  // Общая шкала для всех площадок: при переключении видно, какую часть бизнеса даёт каждая.
+  const high = Math.max(report.totals.revenue, 1);
   const low = Math.min(0, ...levels);
-  const span = Math.max(...levels, 0) - low || 1;
-  const x = (value) => ((value - low) / span) * 100;
-  const ordered = report.marketplaces.map((m) => markets.find((row) => row.marketplace === m.code)).filter(Boolean);
+  const at = (value) => ((value - low) / (high - low)) * 100;
 
-  const split = (metric) =>
-    ordered.filter((row) => row[metric]).map((row) => html`
-      <i class="${row.marketplace}" style="flex-grow:${row[metric]}"
-         data-tip="${marketName(report, row.marketplace)}: ${money(row[metric])}, ${percent(row[metric] / totals[metric])}"></i>`);
-
-  const row = (metric, start, end, segments, next) => html`
-    <li>
-      <button class="cascade-row ${metric === "profit" ? "result" : ""}" data-metric="${metric}">
-        <span class="cascade-name">${METRICS[metric]}</span>
-        <span class="track">
-          <span class="bar" style="left:${x(Math.min(start, end))}%;width:${(Math.abs(end - start) / span) * 100}%">${segments}</span>
-          ${next !== undefined && html`<span class="step" style="left:${x(next)}%"></span>`}
-        </span>
-        <span class="amount">${COSTS.includes(metric) && totals[metric] > 0 ? "−" : ""}${money(totals[metric])}</span>
-        <span class="share">${percent(totals.revenue ? totals[metric] / totals.revenue : null)}</span>
-      </button>
-    </li>`;
-
+  const step = (metric, start, end, kind) => {
+    const value = COSTS.includes(metric) ? -data[metric] : data[metric];
+    const split = market === "all" && metric !== "profit" && report.by_marketplace
+      .filter((row) => row[metric])
+      .map((row) => `${marketName(report, row.marketplace)} ${money(row[metric])}`).join(", ");
+    return html`
+      <li><button class="step ${kind}" data-metric="${metric}" ${scopeAttributes(market)} ${split && html`data-tip="${split}"`}
+        style="--from:${at(Math.min(start, end)).toFixed(3)};--size:${((Math.abs(end - start) / (high - low)) * 100).toFixed(3)}">
+        <span class="step-name">${METRICS[metric]}</span>
+        <span class="step-plot"><i class="step-bar" data-key="${metric}" data-scales></i></span>
+        <span class="step-value" data-key="${metric}-value">${chartMoney(value)}</span>
+        <span class="step-share">${percent(data.revenue ? data[metric] / data.revenue : null)}</span>
+      </button></li>`;
+  };
   return html`
-    <div class="cascade">
-      <div class="cascade-head">
-        <h2>Из чего сложил${totals.profit < 0 ? "ся убыток" : "ась прибыль"}</h2>
-        <p class="legend">${ordered.map((r) => html`<span>${mark(r.marketplace)}${marketName(report, r.marketplace)}</span>`)}</p>
-      </div>
-      <ol>
-        ${row("revenue", 0, totals.revenue, split("revenue"), totals.revenue)}
-        ${COSTS.map((cost, i) => row(cost, levels[i], levels[i + 1], split(cost), levels[i + 1]))}
-        ${row("profit", 0, totals.profit, html`<i class="${totals.profit < 0 ? "loss" : "gain"}"></i>`)}
-      </ol>
-      <p class="hint">Справа доля от выручки. Нажмите на любую сумму, чтобы увидеть, из каких операций она сложилась.</p>
-    </div>`;
+    <ol class="steps" aria-label="Как из выручки получилась прибыль. Проценты: доля от выручки" style="--zero:${at(0).toFixed(3)}">
+      ${step("revenue", 0, data.revenue, "total")}
+      ${COSTS.map((cost, i) => step(cost, levels[i], levels[i + 1], "cost"))}
+      ${step("profit", 0, data.profit, tone(data.profit))}
+    </ol>`;
 }
 
-function answers(report) {
+export function insights(report) {
+  if (!report.sales.length) return "";
   const { totals, by_product: products, rows, stock } = report;
   const top = best(products, (p) => p.profit);
   const weak = best(rows, (r) => -(r.margin ?? 0));
   const cost = best(["commission", "logistics", "ads"], (key) => totals[key]);
-  const item = (question, answer, note, target) => html`
-    <li><button class="answer" ${target}>
-      <span class="question">${question}</span>
-      <strong>${answer}</strong>
-      <span class="note">${note}</span>
+  const item = (question, title, note, target) => html`
+    <li><button class="insight" ${target}>
+      <span class="muted">${question}</span>
+      <strong>${title}</strong>
+      <span class="muted">${note}</span>
     </button></li>`;
   return html`
-    <ul class="answers">
+    <ul class="insights">
       ${item(
         top.profit > 0 ? "Больше всего прибыли приносит" : "Меньше всего теряем на",
         productName(report, top.product_id),
@@ -111,12 +107,12 @@ function answers(report) {
       ${item(
         "Самая низкая маржинальность",
         `${weak.product} на ${marketName(report, weak.marketplace)}`,
-        `${percent(weak.margin)}, прибыль ${money(weak.profit)}`,
+        `${percent(weak.margin)}, ${weak.profit < 0 ? "убыток" : "прибыль"} ${money(Math.abs(weak.profit))}`,
         html`data-metric="profit" data-product="${weak.product_id}" data-marketplace="${weak.marketplace}"`)}
       ${totals.expenses > 0 && item(
         "Главный расход на площадках",
         METRICS[cost],
-        `${money(totals[cost])} из ${money(totals.expenses)} расходов`,
+        `${money(totals[cost])} из ${money(totals.expenses)}`,
         html`data-metric="${cost}"`)}
       ${item(
         "Деньги в товаре",
@@ -126,139 +122,150 @@ function answers(report) {
     </ul>`;
 }
 
-/* ---------- Таблица «товары × площадки» ---------- */
+/* ---------- Товары и площадки ---------- */
 
-// Прибыль первой: это главный вопрос, и на телефоне она видна без прокрутки.
-const COLUMNS = ["profit", "margin", "revenue", "cogs", "commission", "logistics", "ads"];
+const COLUMNS = {
+  profit: "Прибыль", margin: "Маржинальность", revenue: "Выручка", cogs: "Себестоимость",
+  commission: "Комиссия", logistics: "Логистика", ads: "Реклама", qty: "Продано",
+};
 
-export function breakdown(report, groupBy) {
-  if (!report.rows.length) return "";
+export function breakdown(report, { groupBy, sort }) {
   const byProduct = groupBy === "product";
-  const groups = byProduct ? report.by_product : report.by_marketplace;
   const key = byProduct ? "product_id" : "marketplace";
+  const name = (row, isProduct) => (isProduct
+    ? productName(report, row.product_id)
+    : html`${mark(row.marketplace)}${marketName(report, row.marketplace)}`);
 
-  const product = (row) => productName(report, row.product_id);
-  const market = (row) => html`${mark(row.marketplace)}${marketName(report, row.marketplace)}`;
-  const cells = (row, scope) => html`
-    ${COLUMNS.map((metric) => html`
-      <td><button class="cell ${metric === "profit" ? (row.profit < 0 ? "loss" : "gain") : ""}"
-        data-metric="${metric}" ${scope}>${metric === "margin" ? percent(row.margin) : money(row[metric])}</button></td>`)}
-    <td>${pieces(row.qty)}</td>`;
-  const scopeOf = (row) => html`
-    ${row.product_id !== undefined && html`data-product="${row.product_id}"`}
-    ${row.marketplace !== undefined && html`data-marketplace="${row.marketplace}"`}`;
+  const order = (rows) => [...rows].sort((a, b) =>
+    sort.direction * ((a[sort.key] ?? -Infinity) - (b[sort.key] ?? -Infinity)));
+  const groups = order(byProduct ? report.by_product : report.by_marketplace);
+  const largest = Math.max(...groups.concat(report.rows).map((row) => Math.abs(row.profit)), 1);
 
-  return html`
-    <div class="section-head">
-      <h2>Товары и площадки</h2>
-      ${tabs("group", groupBy, { product: "По товарам", marketplace: "По площадкам" })}
-    </div>
-    <div class="table-wrap"><table>
-      <thead><tr>
-        <th>${byProduct ? "Товар" : "Площадка"}</th>
-        ${COLUMNS.map((metric) => html`<th>${METRICS[metric]}</th>`)}<th>Продано</th>
-      </tr></thead>
-      ${groups.map((group) => html`
-        <tbody>
-          <tr class="group"><th scope="row">${byProduct ? product(group) : market(group)}</th>${cells(group, scopeOf(group))}</tr>
-          ${report.rows.filter((row) => row[key] === group[key]).map((row) => html`
-            <tr class="child"><th scope="row">${byProduct ? market(row) : product(row)}</th>${cells(row, scopeOf(row))}</tr>`)}
-        </tbody>`)}
-      <tfoot><tr><th scope="row">Итого</th>${cells(report.totals, "")}</tr></tfoot>
-    </table></div>`;
-}
-
-/* ---------- Остатки по партиям ---------- */
-
-export function stock(report, period) {
-  const total = sum(report.stock, "value_left");
-  const products = [...new Set(report.stock.map((b) => b.product_id))];
-
-  const batch = (b, largest) => {
-    const used = report.stock_usage.filter((u) => u.receipt_id === b.receipt_id);
-    const sold = report.marketplaces
-      .map((m) => ({ ...m, qty: sum(used.filter((u) => u.marketplace === m.code), "qty") }))
-      .filter((m) => m.qty);
+  const value = (row, metric) =>
+    (metric === "margin" ? percent(row.margin) : metric === "qty" ? pieces(row.qty) : money(row[metric]));
+  const cell = (row, metric, isTotal) => html`
+    <td class="col-${metric}">
+      ${metric === "profit" && !isTotal && html`<i class="profit-bar ${tone(row.profit)}" style="--share:${Math.abs(row.profit) / largest}"></i>`}
+      ${metric === "qty" ? value(row, metric) : html`
+        <button class="cell ${metric === "profit" ? tone(row.profit) : ""}" data-metric="${metric}"
+          ${row.product_id !== undefined && html`data-product="${row.product_id}"`}
+          ${row.marketplace !== undefined && html`data-marketplace="${row.marketplace}"`}>${value(row, metric)}</button>`}
+    </td>`;
+  const cells = (row, isTotal = false) => Object.keys(COLUMNS).map((metric) => cell(row, metric, isTotal));
+  const heading = ([metric, label]) => {
+    const active = sort.key === metric;
     return html`
-      <tr class="child ${b.qty_left ? "" : "spent"}">
-        <th scope="row">${shortDate(b.received_on)}</th>
-        <td>${count(b.qty_left)} из ${pieces(b.qty)}</td>
-        <td>${money(b.value_left)}</td>
-        <td>${money(b.unit_cost)}</td>
-        <td class="batch-cell"><span class="batch" style="width:${(b.qty / largest) * 100}%">
-          ${sold.map((m) => html`<i class="${m.code} sold" style="flex-grow:${m.qty}" data-tip="Продано на ${m.name}: ${pieces(m.qty)}"></i>`)}
-          ${b.qty_left > 0 && html`<i class="left" style="flex-grow:${b.qty_left}" data-tip="Осталось: ${pieces(b.qty_left)}"></i>`}
-        </span></td>
-      </tr>`;
+      <th class="col-${metric}" aria-sort="${active ? (sort.direction < 0 ? "descending" : "ascending") : "none"}">
+        <button class="sort" data-sort="${metric}">${active && icon(sort.direction < 0 ? "caret-down" : "caret-up")}${label}</button>
+      </th>`;
   };
 
   return html`
+    <table class="breakdown">
+      <thead><tr><th>${byProduct ? "Товар" : "Площадка"}</th>${Object.entries(COLUMNS).map(heading)}</tr></thead>
+      ${groups.map((group) => html`
+        <tbody>
+          <tr class="group"><th scope="row">${name(group, byProduct)}</th>${cells(group)}</tr>
+          ${order(report.rows.filter((row) => row[key] === group[key])).map((row) => html`
+            <tr class="child"><th scope="row">${name(row, !byProduct)}</th>${cells(row)}</tr>`)}
+        </tbody>`)}
+      <tfoot><tr><th scope="row">Итого</th>${cells(report.totals, true)}</tr></tfoot>
+    </table>`;
+}
+
+/* ---------- Остатки: партии в порядке списания ---------- */
+
+export function stock(report, period) {
+  const products = [...new Set(report.stock.map((b) => b.product_id))];
+  return html`
     <div class="section-head">
-      <h2>Остатки${period.to ? ` на ${longDate(period.to)}` : ""}</h2>
+      <h2>Остатки${period.to && ` на ${longDate(period.to)}`}</h2>
       <p class="legend">
-        <span><i class="mark left"></i>осталось</span>
-        ${report.marketplaces.map((m) => html`<span><i class="mark ${m.code} sold"></i>продано на ${m.name}</span>`)}
+        <span><i class="box left"></i>на складе</span>
+        ${report.marketplaces.map((m) => html`<span><i class="box ${m.code}"></i>продано на ${m.name}</span>`)}
       </p>
     </div>
     ${products.length === 0
       ? html`<p class="muted">На эту дату товаров на складе ещё не было.</p>`
-      : html`
-      <div class="table-wrap"><table class="stock-table">
-        <thead><tr><th>Партия</th><th>Осталось</th><th>Стоимость</th><th>Цена закупки</th><th class="batch-cell">Списание по FIFO, сверху вниз</th></tr></thead>
-        ${products.map((id) => {
-          const batches = report.stock.filter((b) => b.product_id === id);
-          const largest = Math.max(...batches.map((b) => b.qty));
-          return html`
-            <tbody>
-              <tr class="group">
-                <th scope="row">${batches[0].product}</th>
-                <td>${pieces(sum(batches, "qty_left"))}</td>
-                <td><button class="cell" data-metric="stock" data-product="${id}">${money(sum(batches, "value_left"))}</button></td><td colspan="2"></td>
-              </tr>
-              ${batches.map((b) => batch(b, largest))}
-            </tbody>`;
-        })}
-        <tfoot><tr><th scope="row">Итого</th><td>${pieces(sum(report.stock, "qty_left"))}</td>
-          <td><button class="cell" data-metric="stock">${money(total)}</button></td><td colspan="2"></td></tr></tfoot>
-      </table></div>`}`;
+      : html`<div class="stock">${products.map((id) => productStock(report, id))}</div>`}`;
+}
+
+function productStock(report, id) {
+  const batches = report.stock.filter((b) => b.product_id === id);
+  const spent = batches.filter((b) => !b.qty_left);
+  const hidden = spent.length > SPENT_VISIBLE ? spent.slice(0, -SPENT_VISIBLE) : [];
+  const next = batches.find((b) => b.qty_left);
+  return html`
+    <article class="stock-product">
+      <div>
+        <h3>${batches[0].product}</h3>
+        <button class="cell stock-value" data-metric="stock" data-product="${id}">${money(sum(batches, "value_left"))}</button>
+        <p class="muted">${pieces(sum(batches, "qty_left"))} на складе</p>
+      </div>
+      <div>
+        ${hidden.length > 0 && html`
+          <details><summary>Раньше продано партий: ${hidden.length}</summary>
+            <ul class="batches">${hidden.map((b) => batch(report, b))}</ul></details>`}
+        <ul class="batches">${batches.filter((b) => !hidden.includes(b)).map((b) => batch(report, b, b === next))}</ul>
+      </div>
+    </article>`;
+}
+
+function batch(report, b, isNext) {
+  const used = report.stock_usage.filter((u) => u.receipt_id === b.receipt_id);
+  const parts = [
+    ...report.marketplaces.map((m) => ({
+      code: m.code, label: `Продано на ${m.name}`, qty: sum(used.filter((u) => u.marketplace === m.code), "qty"),
+    })),
+    { code: "left", label: "На складе", qty: b.qty_left },
+  ].filter((part) => part.qty);
+  const tip = (part) => html`data-tip="${part.label}: ${pieces(part.qty)}"`;
+  return html`
+    <li class="batch ${b.qty_left ? "" : "spent"}">
+      <p class="batch-head"><strong>${dayAndMonth(b.received_on)}</strong><span>по ${money(b.unit_cost)}</span></p>
+      ${b.qty <= BOXES_LIMIT
+        ? html`<p class="boxes">${parts.map((part) => Array(part.qty).fill(html`<i class="box ${part.code}" ${tip(part)}></i>`))}</p>`
+        : html`<p class="boxes bar">${parts.map((part) => html`<i class="${part.code}" style="flex-grow:${part.qty}" ${tip(part)}></i>`)}</p>`}
+      <p class="batch-foot">
+        <span>${b.qty_left ? `Осталось ${count(b.qty_left)} из ${count(b.qty)}` : "Продана полностью"}</span>
+        ${b.qty_left > 0 && html`<strong>${money(b.value_left)}</strong>`}
+      </p>
+      ${isNext && html`<p class="batch-next">Спишется следующей</p>`}
+    </li>`;
 }
 
 /* ---------- Журнал операций ---------- */
 
-export function operations(report, tab) {
+export function operations(report, { journal, freshId }) {
   const { sales, receipts } = report;
-  const figure = (sale, metric, tone = "") =>
-    html`<td><button class="cell ${tone}" data-metric="${metric}" data-sale="${sale.id}">${money(sale[metric])}</button></td>`;
-  const salesTable = () => html`
-    <table class="journal">
-      <thead><tr><th>Дата</th><th class="text">Площадка</th><th class="text">Товар</th><th>Количество</th><th>Цена</th>
-        <th>Выручка</th><th>Себестоимость</th><th>Расходы</th><th>Прибыль</th></tr></thead>
+  const fresh = (row) => (row.id === freshId ? "fresh" : "");
+  if (journal === "receipts") {
+    if (!receipts.length) return html`<p class="muted">За этот период поступлений нет.</p>`;
+    return html`
+      <table class="journal receipts">
+        <thead><tr><th>Дата</th><th class="text">Товар</th><th>Количество</th><th class="col-price">Цена закупки</th><th>Сумма</th></tr></thead>
+        <tbody>${receipts.map((r) => html`
+          <tr class="${fresh(r)}"><th scope="row">${shortDate(r.received_on)}</th><td class="text col-name">${r.product}</td>
+            <td class="col-qty">${pieces(r.qty)}</td><td class="col-price">${money(r.unit_cost)}</td><td class="col-main">${money(r.total)}</td></tr>`)}</tbody>
+      </table>`;
+  }
+  if (!sales.length) return html`<p class="muted">За этот период продаж нет.</p>`;
+  const figure = (sale, metric, className = "") => html`
+    <td class="${className}"><button class="cell ${metric === "profit" ? tone(sale.profit) : ""}"
+      data-metric="${metric}" data-sale="${sale.id}">${money(sale[metric])}</button></td>`;
+  return html`
+    <table class="journal sales">
+      <thead><tr><th>Дата</th><th class="text">Площадка</th><th class="text">Товар</th><th>Количество</th><th class="col-price">Цена</th>
+        <th>Выручка</th><th class="col-cogs">Себестоимость</th><th>Расходы</th><th>Прибыль</th></tr></thead>
       <tbody>${sales.map((s) => html`
-        <tr>
+        <tr class="${fresh(s)}">
           <th scope="row">${shortDate(s.sold_on)}</th>
-          <td class="text">${mark(s.marketplace)}${marketName(report, s.marketplace)}</td>
-          <td class="text">${s.product}</td>
-          <td>${pieces(s.qty)}</td><td>${money(s.unit_price)}</td>${figure(s, "revenue")}
-          ${figure(s, "cogs")}${figure(s, "expenses")}${figure(s, "profit", s.profit < 0 ? "loss" : "gain")}
+          <td class="text col-market">${mark(s.marketplace)}${marketName(report, s.marketplace)}</td>
+          <td class="text col-name">${s.product}</td>
+          <td class="col-qty">${pieces(s.qty)}</td><td class="col-price">${money(s.unit_price)}</td>
+          ${figure(s, "revenue", "extra")}${figure(s, "cogs", "extra col-cogs")}${figure(s, "expenses", "extra")}${figure(s, "profit", "col-main")}
         </tr>`)}</tbody>
     </table>`;
-  const receiptsTable = () => html`
-    <table class="journal">
-      <thead><tr><th>Дата</th><th class="text">Товар</th><th>Количество</th><th>Цена закупки</th><th>Сумма</th></tr></thead>
-      <tbody>${receipts.map((r) => html`
-        <tr><th scope="row">${shortDate(r.received_on)}</th><td class="text">${r.product}</td>
-          <td>${pieces(r.qty)}</td><td>${money(r.unit_cost)}</td><td>${money(r.total)}</td></tr>`)}</tbody>
-    </table>`;
-  const isSales = tab === "sales";
-  const rows = isSales ? sales : receipts;
-  return html`
-    <div class="section-head">
-      <h2>Операции</h2>
-      ${tabs("journal", tab, { sales: `Продажи, ${sales.length}`, receipts: `Поступления, ${receipts.length}` })}
-    </div>
-    ${rows.length
-      ? html`<div class="table-wrap">${isSales ? salesTable() : receiptsTable()}</div>`
-      : html`<p class="muted">За этот период ${isSales ? "продаж" : "поступлений"} нет.</p>`}`;
 }
 
 export function footer(report) {
@@ -271,7 +278,3 @@ export function footer(report) {
     </p>
     ${(!report.sandbox || report.changed) && html`<button class="button" data-reset>Вернуть исходные данные</button>`}`;
 }
-
-const tabs = (name, active, options) => html`
-  <div class="switch">${Object.entries(options).map(([value, label]) => html`
-    <button type="button" data-${name}="${value}" aria-pressed="${value === active}">${label}</button>`)}</div>`;

@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${BIND:-127.0.0.1:8000}:8000"
+    environment:
+      # 1 = публичное демо: у каждого посетителя своя копия данных
+      DEMO_SANDBOX: ${DEMO_SANDBOX:-0}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+volumes:
+  data:

@@ -1,0 +1,12 @@
+[
+  {
+    "srid": "wb-5f3a9c10-0",
+    "sale_dt": "2026-12-06T12:05:00",
+    "nm_id": 77000201,
+    "quantity": 1,
+    "retail_price": 1500,
+    "commission_rub": 150,
+    "delivery_rub": 50,
+    "advertising_rub": 100
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "products": [
+    { "name": "Товар А", "listings": { "ozon": "148000101", "wb": "77000201" } },
+    { "name": "Товар Б", "listings": { "ozon": "148000102", "wb": "77000202" } }
+  ],
+  "receipts": [
+    { "date": "2026-12-01", "product": "Товар А", "qty": 1, "unit_cost": "800" },
+    { "date": "2026-12-03", "product": "Товар А", "qty": 3, "unit_cost": "1000" },
+    { "date": "2026-12-04", "product": "Товар Б", "qty": 5, "unit_cost": "600" }
+  ]
+}

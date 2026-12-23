@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Управленческая аналитика</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/golos-text-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="page topbar-inner">
+      <p class="brand">Управленческая аналитика</p>
+      <div class="actions">
+        <button class="button" data-open-form="receipt">Добавить поступление</button>
+        <button class="button primary" data-open-form="sale">Добавить продажу</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="summary">
+      <div class="page">
+        <form class="period" id="period" aria-label="Период отчёта">
+          <div class="switch" id="presets"></div>
+          <div class="dates">
+            <label>с <input type="date" name="from" min="2020-01-01" max="2099-12-31"></label>
+            <label>по <input type="date" name="to" min="2020-01-01" max="2099-12-31"></label>
+          </div>
+        </form>
+        <div id="summary" aria-live="polite"><p class="muted">Загружаем отчёт…</p></div>
+      </div>
+    </section>
+    <div class="page" id="sections" hidden>
+      <section id="breakdown"></section>
+      <section id="stock"></section>
+      <section id="operations"></section>
+      <footer id="footer"></footer>
+    </div>
+  </main>
+
+  <dialog class="drawer" id="detail" aria-labelledby="detail-title"></dialog>
+  <dialog class="modal" id="form" aria-labelledby="form-title"></dialog>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>
